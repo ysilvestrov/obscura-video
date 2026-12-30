@@ -1,0 +1,137 @@
+{
+  "episode": 1,
+  "title": "Pilot Episode",
+  "format": {
+    "aspect_ratio": "9:16",
+    "resolution": "1080x1920",
+    "fps": 24,
+    "max_duration_sec": 59.0
+  },
+  "wardrobe_lock": {
+    "hero": {
+      "outfit": "Minimalist dark charcoal knee-length sleeveless dress, matte brushed-steel collar",
+      "footwear": "Classic black high-heel pumps (barefoot after S01_02)",
+      "hair_and_details": "Dark hair pinned in low bun so neck is fully visible"
+    }
+  },
+  "locations_used": [
+    "series_bible/locations/floor_plan_main.md"
+  ],
+  "global_style": {
+    "lighting": "Cold sterile evening interior lighting (5600K-6000K) contrasting with warm city night lights outside.",
+    "camera_feel": "Subtle handheld realism, 35mm film grain, shallow depth of field.",
+    "safe_zones": "Keep eyes, hero props, and subtitles in upper/center 60%; avoid bottom 20% and right edge.",
+    "style_presets": {
+      "interior": "Vertical 9:16 photorealistic 35mm cinema still, cold sterile modern interior lighting (5600K-6000K), shallow depth of field, subtle 35mm film grain, no text overlays, no watermarks.",
+      "flashback": "Vertical 9:16 photorealistic cold desaturated documentary 35mm cinema still, bleak overcast daylight, natural film grain, no text overlays, no watermarks."
+    }
+  },
+  "endcard": {
+    "enabled": true,
+    "duration_sec": 1.6,
+    "image": "assets/brand/endcard.png",
+    "sub_boom_sfx": "audio/shared_sfx/sfx_sub_boom.wav",
+    "sub_boom_db": -3.5
+  },
+  "audio_beds": [
+    {
+      "file": "audio/shared_sfx/sfx_room_tone.wav",
+      "from_shot": "S01_01",
+      "to_shot": "content_end",
+      "volume_db": -12.0,
+      "fade_in": 0.25,
+      "fade_out": 0.15,
+      "loop_crossfade_sec": 0.6
+    }
+  ],
+  "sfx_library": [
+    {
+      "id": "S01_01_door",
+      "provider": "elevenlabs",
+      "duration_sec": 2.0,
+      "prompt": "Heavy modern apartment front door latch clicking shut softly in a quiet concrete hallway"
+    }
+  ],
+  "shots": [
+    {
+      "id": "S01_01",
+      "duration_sec": 2.5,
+      "shot_type": "CU Hook",
+      "camera_axis": "CAM_A",
+      "characters": ["hero"],
+      "assets_required": ["char_hero", "loc_hallway"],
+      "keyframe_start": {
+        "wave": 1,
+        "refs": ["assets/characters/char_hero_sheet.jpg", "assets/locations/loc_hallway.jpg"],
+        "style_preset": "interior",
+        "prompt": "Vertical 9:16 tight close-up of the protagonist from Image 1 standing in the minimalist hallway from Image 2, calm unreadable expression, eyes in upper third."
+      },
+      "video": {
+        "model": "google/veo-3.1-fast",
+        "gen_duration": 4,
+        "resolution": "720p",
+        "clip_in_sec": 0.0,
+        "motion_prompt": "Single continuous crisp shot, no cuts. Subtle natural breathing, eyes shift slowly toward the doorway as cold light glints across the collar. Subtle handheld realism."
+      },
+      "animatic": {
+        "zoom_start": 1.00,
+        "zoom_end": 1.05,
+        "focus_y": 0.36
+      },
+      "tts": [],
+      "sfx": [
+        {
+          "file": "S01_01_door.wav",
+          "offset_sec": 0.4,
+          "gain_db": 2.0,
+          "trim_sec": 1.6,
+          "fade_out": 0.12
+        }
+      ]
+    },
+    {
+      "id": "S01_02",
+      "duration_sec": 3.5,
+      "shot_type": "MS Dialogue",
+      "camera_axis": "CAM_B",
+      "characters": ["hero"],
+      "assets_required": ["char_hero", "loc_living"],
+      "keyframe_start": {
+        "wave": 1,
+        "refs": ["assets/characters/char_hero_sheet.jpg", "assets/locations/loc_living.jpg"],
+        "style_preset": "interior",
+        "prompt": "Vertical 9:16 medium shot of the protagonist from Image 1 speaking calmly in the room from Image 2, even cold lighting across face."
+      },
+      "video": {
+        "model": "google/veo-3.1-fast",
+        "gen_duration": 4,
+        "resolution": "720p",
+        "clip_in_sec": 0.0,
+        "motion_prompt": "Locked-off subtle handheld medium shot, no cuts. Character holds calm eye contact and speaks evenly with natural micro-expressions."
+      },
+      "animatic": {
+        "zoom_start": 1.00,
+        "zoom_end": 1.04,
+        "focus_y": 0.38
+      },
+      "tts": [
+        {
+          "id": "S01_02_hero",
+          "speaker": "protagonist",
+          "text": "Все нормально.",
+          "offset_sec": 0.5,
+          "gain_db": 2.5,
+          "lipsync": {
+            "enabled": true,
+            "offset_ms": 500,
+            "bbox_shift": 0,
+            "cheek_width": 80,
+            "roi_frac": null,
+            "audio_trim_sec": null
+          }
+        }
+      ],
+      "sfx": []
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "project_slug": "my_series",
+  "series_title": "My Series Title",
+  "language": "uk",
+  "brand": {
+    "label_above": "Написано в",
+    "name": "Obscura.",
+    "outro_line": "Далі буде...",
+    "endcard_image": "assets/brand/endcard.png",
+    "endcard_duration_sec": 1.6,
+    "cover_base_image": "assets/covers/cover_base.jpg"
+  },
+  "format": {
+    "aspect_ratio": "9:16",
+    "resolution": "1080x1920",
+    "fps": 24,
+    "max_duration_sec": 59.0,
+    "safe_zones": "Keep eyes, hero props, and subtitles in upper/center 60%; avoid bottom 20% and right edge."
+  },
+  "hardware": {
+    "gpu": "NVIDIA RTX 5070",
+    "vram_gb": 12,
+    "musetalk_dir": "tools/MuseTalk",
+    "musetalk_python": ".venv_lipsync/Scripts/python.exe"
+  },
+  "pipeline": {
+    "tier": "best-value",
+    "image_provider": "gemini",
+    "image_model": "gemini-3-pro-image",
+    "image_fallback_models": [
+      "gemini-3-pro-image",
+      "gemini-3-pro-image-preview",
+      "gemini-3.1-flash-image"
+    ],
+    "video_provider": "openrouter",
+    "video_hero_model": "google/veo-3.1-fast",
+    "video_insert_model": "google/veo-3.1-lite",
+    "video_resolution": "720p",
+    "tts_provider": "elevenlabs",
+    "sfx_provider": "elevenlabs",
+    "lipsync_provider": "musetalk-local"
+  },
+  "audio_mastering": {
+    "target_lufs": -16.0,
+    "target_tp": -1.5,
+    "target_lra": 11.0
+  },
+  "pricing": {}
+}

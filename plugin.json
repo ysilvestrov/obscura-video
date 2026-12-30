@@ -1,0 +1,13 @@
+{
+  "name": "obscura-video",
+  "version": "0.1.0",
+  "description": "Six-stage skill suite and data-driven Python/FFmpeg scripts for producing vertical 9:16 AI mini-series from concept to YouTube Shorts/Reels/TikTok release.",
+  "author": {
+    "name": "Yuriy Silvestrov"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ysilvestrov/obscura-video"
+  },
+  "license": "MIT"
+}

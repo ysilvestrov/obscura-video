@@ -1,0 +1,230 @@
+"""Automated validation and smoke tests for obscura-video plugins, skills, and scripts."""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import common  # noqa: E402
+
+
+EXPECTED_SKILLS = [
+    "obscura-project-init",
+    "obscura-episode-prep",
+    "obscura-static-build",
+    "obscura-video-render",
+    "obscura-review-fixes",
+    "obscura-finalize",
+]
+
+
+def run_py(script_name: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS_DIR / script_name), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+class TestManifestsAndSkills(unittest.TestCase):
+    def test_plugin_manifests_valid_json(self) -> None:
+        for rel in ("plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"):
+            p = REPO_ROOT / rel
+            self.assertTrue(p.exists(), f"Missing manifest: {rel}")
+            data = json.loads(p.read_text(encoding="utf-8"))
+            self.assertEqual(data["name"], "obscura-video")
+
+    def test_all_six_skills_have_frontmatter_and_valid_links(self) -> None:
+        for skill in EXPECTED_SKILLS:
+            skill_md = REPO_ROOT / "skills" / skill / "SKILL.md"
+            self.assertTrue(skill_md.exists(), f"Missing {skill_md}")
+            text = skill_md.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("---\n"), f"{skill} missing YAML frontmatter")
+            fm_end = text.find("\n---", 4)
+            self.assertGreater(fm_end, 4, f"{skill} unclosed YAML frontmatter")
+            fm = text[4:fm_end]
+            self.assertIn(f"name: {skill}", fm)
+            self.assertIn("description:", fm)
+            for match in re.finditer(r"\]\((\./[^)]+)\)", text):
+                ref_rel = match.group(1)
+                ref_path = (skill_md.parent / ref_rel).resolve()
+                self.assertTrue(ref_path.exists(), f"{skill} broken reference link: {ref_rel}")
+
+
+class TestPipelineEndToEnd(unittest.TestCase):
+    def test_hardware_probe_json(self) -> None:
+        res = run_py("hardware_probe.py", "--json")
+        data = json.loads(res.stdout)
+        self.assertIn("gpu", data)
+        self.assertIn("recommendations", data)
+        self.assertIn(data["recommendations"]["recommended_tier"], ("budget", "best-value", "best-quality"))
+
+    def test_full_offline_smoke_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "demo_series"
+
+            # 1. Stage 1: init project, shared SFX, endcard
+            run_py("init_project.py", "--dir", str(proj), "--title", "Тест Серіал", "--language", "uk", "--tier", "best-value")
+            self.assertTrue((proj / "project.json").exists())
+            self.assertTrue((proj / "voices.json").exists())
+            self.assertTrue((proj / "series_bible" / "style_guide.md").exists())
+
+            run_py("generate_audio.py", "--project", str(proj), "--init-shared-sfx")
+            for wav in ("sfx_silence_vacuum.wav", "sfx_tension_drone.wav", "sfx_sub_boom.wav"):
+                self.assertTrue((proj / "audio" / "shared_sfx" / wav).exists())
+
+            run_py("make_endcard.py", "--project", str(proj))
+            ec = proj / "assets" / "brand" / "endcard.png"
+            self.assertTrue(ec.exists())
+            with Image.open(ec) as im:
+                self.assertEqual(im.size, (1080, 1920))
+
+            # 2. Seed a dummy 9:16 cover base & two keyframes + episode.json
+            cover_base = proj / "assets" / "covers" / "cover_base.jpg"
+            Image.new("RGB", (1080, 1920), (30, 35, 42)).save(cover_base, quality=92)
+
+            ep_dir = proj / "episodes" / "ep01"
+            kf_dir = ep_dir / "keyframes"
+            kf_dir.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (1080, 1920), (45, 55, 70)).save(kf_dir / "S01_01_start.jpg", quality=90)
+            Image.new("RGB", (1080, 1920), (70, 50, 55)).save(kf_dir / "S01_02_start.jpg", quality=90)
+            Image.new("RGB", (1080, 1920), (50, 75, 65)).save(kf_dir / "S01_02_end.jpg", quality=90)
+
+            # Create a dummy TTS wav (1.0s silence) so subtitles & assembly can probe it
+            tts_dir = ep_dir / "audio" / "tts"
+            tts_dir.mkdir(parents=True, exist_ok=True)
+            common.run_ffmpeg(
+                ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=0.8", "-af", "volume=-18dB", "-ac", "2", str(tts_dir / "S01_02_hero.wav")]
+            )
+
+            ep_data = {
+                "episode": 1,
+                "title": "Пілот",
+                "format": {"aspect_ratio": "9:16", "resolution": "1080x1920", "fps": 24, "max_duration_sec": 59.0},
+                "endcard": {
+                    "enabled": True,
+                    "duration_sec": 1.0,
+                    "image": "assets/brand/endcard.png",
+                    "sub_boom_sfx": "audio/shared_sfx/sfx_sub_boom.wav",
+                    "sub_boom_db": -4.0,
+                },
+                "audio_beds": [
+                    {
+                        "file": "audio/shared_sfx/sfx_tension_drone.wav",
+                        "from_shot": "S01_01",
+                        "to_shot": "content_end",
+                        "volume_db": -16.0,
+                    }
+                ],
+                "sfx_library": [
+                    {"id": "S01_01_synth", "provider": "ffmpeg-synth", "preset": "sub_boom", "duration_sec": 1.0}
+                ],
+                "shots": [
+                    {
+                        "id": "S01_01",
+                        "duration_sec": 1.2,
+                        "characters": [],
+                        "keyframe_start": {"wave": 1, "prompt": "Test frame 1"},
+                        "video": {"model": "google/veo-3.1-lite", "gen_duration": 4, "motion_prompt": "Slow push-in"},
+                        "animatic": {"zoom_start": 1.0, "zoom_end": 1.04, "focus_y": 0.4},
+                        "tts": [],
+                        "sfx": [{"file": "S01_01_synth.wav", "offset_sec": 0.1, "gain_db": -6.0}],
+                    },
+                    {
+                        "id": "S01_02",
+                        "duration_sec": 1.6,
+                        "characters": ["hero"],
+                        "keyframe_start": {"wave": 1, "prompt": "Test frame 2 start"},
+                        "keyframe_end": {"wave": 2, "animatic_split_sec": 0.8, "prompt": "Test frame 2 end"},
+                        "video": {"model": "google/veo-3.1-fast", "gen_duration": 4, "motion_prompt": "Speaks calmly"},
+                        "animatic": {"zoom_start": 1.0, "zoom_end": 1.05, "focus_y": 0.38},
+                        "tts": [
+                            {
+                                "id": "S01_02_hero",
+                                "speaker": "protagonist",
+                                "text": "Все нормально.",
+                                "offset_sec": 0.3,
+                                "gain_db": 0.0,
+                                "lipsync": {"enabled": True, "offset_ms": 300, "cheek_width": 80},
+                            }
+                        ],
+                        "sfx": [],
+                    },
+                ],
+            }
+            common.save_json(ep_dir / "episode.json", ep_data)
+
+            # 3. Stage 2: Budget estimator & tier comparison
+            res_est = run_py("estimate_budget.py", "--project", str(proj), "--episode", "ep01", "--json")
+            est = json.loads(res_est.stdout)
+            self.assertEqual(est["shots_count"], 2)
+            self.assertAlmostEqual(est["breakdown"]["video_i2v"]["cost_usd"], 4 * 0.03 + 4 * 0.08, places=2)
+            run_py("estimate_budget.py", "--project", str(proj), "--episode", "ep01", "--compare-tiers")
+
+            # 4. Stage 3: Dry-run images + contact sheet, run synth SFX + seed subtitles, assemble animatic
+            run_py("generate_images.py", "--project", str(proj), "--episode", "ep01", "--target", "keyframes", "--contact-sheet")
+            self.assertTrue((kf_dir / "ep01_keyframes_sheet.jpg").exists())
+
+            run_py("generate_audio.py", "--project", str(proj), "--episode", "ep01", "--only-sfx", "--run", "--seed-subtitles")
+            self.assertTrue((ep_dir / "audio" / "sfx" / "S01_01_synth.wav").exists())
+            self.assertTrue((ep_dir / "subtitles.ass").exists())
+
+            run_py("assemble.py", "--project", str(proj), "--episode", "ep01", "--animatic")
+            animatic = ep_dir / "build" / "vertical_series_ep01_animatic.mp4"
+            self.assertTrue(animatic.exists())
+            dur, w, h = common.ffprobe_info(animatic)
+            self.assertEqual((w, h), (1080, 1920))
+            self.assertGreater(dur, 3.5)
+            self.assertLess(dur, 4.2)
+
+            # 5. Stage 4: Dry-run clips & lip-sync + final assembly (with clip_in_sec, flashback & retime)
+            res_clips = run_py("generate_clips.py", "--project", str(proj), "--episode", "ep01", "--dry-run")
+            self.assertIn("Total episode I2V cost (2 shots): $0.44", res_clips.stdout)
+            res_ls = run_py("run_lipsync.py", "--project", str(proj), "--episode", "ep01", "--dry-run")
+            self.assertIn("S01_02", res_ls.stdout)
+
+            clips_dir = ep_dir / "clips"
+            clips_dir.mkdir(parents=True, exist_ok=True)
+            common.run_ffmpeg(
+                ["-f", "lavfi", "-i", "color=c=0x1e2838:s=720x1280:r=24:d=2.0", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clips_dir / "S01_01.mp4")]
+            )
+            common.run_ffmpeg(
+                ["-f", "lavfi", "-i", "color=c=0x38282c:s=720x1280:r=24:d=2.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clips_dir / "S01_02.mp4")]
+            )
+            ep_data["shots"][0]["video"]["clip_in_sec"] = 0.2
+            ep_data["shots"][1]["video"]["effect_preset"] = "flashback"
+            ep_data["shots"][1]["video"]["retime_segments"] = [
+                {"start": 0.0, "end": 0.6, "speed": 1.0},
+                {"start": 0.6, "end": 1.6, "speed": 1.5},
+                {"start": 1.6, "end": 2.2, "speed": 1.0},
+            ]
+            common.save_json(ep_dir / "episode.json", ep_data)
+
+            run_py("assemble.py", "--project", str(proj), "--episode", "ep01", "--final")
+            final_mp4 = ep_dir / "build" / "vertical_series_ep01_final.mp4"
+            self.assertTrue(final_mp4.exists())
+            fdur, fw, fh = common.ffprobe_info(final_mp4)
+            self.assertEqual((fw, fh), (1080, 1920))
+            self.assertGreater(fdur, 3.5)
+
+            # 6. Stage 6: Cover generation
+            run_py("make_cover.py", "--project", str(proj), "--episode", "ep01")
+            cov = proj / "assets" / "covers" / "cover_ep01.jpg"
+            self.assertTrue(cov.exists())
+            with Image.open(cov) as im:
+                self.assertEqual(im.size, (1080, 1920))
+
+
+if __name__ == "__main__":
+    unittest.main()

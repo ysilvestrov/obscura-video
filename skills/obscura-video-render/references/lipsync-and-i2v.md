@@ -1,0 +1,25 @@
+# I2V Motion Prompting & Speech-Window FP32 Lip-Sync Guide
+
+## 1. I2V Motion Prompt Craft (Veo 3.1 Fast / Lite)
+- **Start every prompt with shot stability:** Begin with `"Single continuous shot, no cuts."` (or `"Locked subtle handheld close-up, no cuts."`) to prevent the model from hallucinating internal cuts.
+- **Explicit spatial trajectories:** Describe direction in **viewer coordinates** (`"whips right arm swiftly DOWNWARD AND TO THE LEFT toward the lower-left edge of the frame"`) and state negative constraints (`"no second swing, no victim in frame, no extra hands"`).
+- **Use Start + End Keyframes (`first_frame` + `last_frame`) strategically:**
+  - Ideal for: controlled arm movements that must freeze cleanly without contact, door slams, bottle alignment on a shelf, pencil underlines locked to 2K Cyrillic text.
+  - Keep transitions short (4s) so the interpolation stays crisp and linear.
+- **Avoid 8s+ monolithic clips:** Prefer 4s (and 6s for calm dialogue/tracking). Trim dead windup frames in `assemble.py` via `video.clip_in_sec` (e.g., `clip_in_sec: 0.30`).
+
+## 2. MuseTalk 1.5 FP32 Speech-Window Lip-Sync
+Running lip-sync across an entire 4–6s clip often degrades jaw sharpness during silent frames or causes mouth jitter when a character turns away. `run_lipsync.py` solves this with four built-in techniques:
+1. **Full FP32 Precision:** Never passes `--use_float16`. Sets `TORCH_COMPILE_DISABLE=1` for stability on Windows / RTX 50-series GPUs.
+2. **Speech-Window Compositing:** Extracts only `[speech_start - 0.22s, speech_start + speech_dur + 0.22s]`, runs MuseTalk on that sub-clip, and composites it back onto untouched `<shot_id>_raw.mp4` with a `0.12s` alpha fade-in/out. Non-speaking frames stay 100% original I2V quality!
+3. **Speaker ROI Crop (`roi_frac: [x, y, w, h]`):** Essential when two characters are in frame or a face is small in a wide shot (e.g., `[0.34, 0.25, 0.30, 0.22]`). Crops around the speaking face, runs MuseTalk on the crop, and overlays cleanly back at `(x, y)`.
+4. **Cutoff Audio Trim (`audio_trim_sec`):** If a character turns away mid-line or a door slams mid-sentence, set `audio_trim_sec` so MuseTalk stops animating lips right as the face leaves view while the full audio plays (or gets cut by SFX in `assemble.py`).
+
+## 3. Coordinate Rule: `clip_in_sec` vs `lipsync.offset_ms`
+**Critical alignment formula:**
+- `assemble.py` trims `clips/<id>.mp4` starting at `video.clip_in_sec` and places TTS at `shot_timeline_start + tts.offset_sec`.
+- `run_lipsync.py` operates on the **untrimmed** `clips/<id>_raw.mp4`.
+- Therefore:
+  $$\text{lipsync.offset\_ms} = \text{round}\big((\text{clip\_in\_sec} + \text{tts.offset\_sec}) \times 1000\big)$$
+- Example: if `clip_in_sec = 0.30` and `tts.offset_sec = 3.60`, set `lipsync.offset_ms = 3900`.
+- Remember: whenever you regenerate a clip with `generate_clips.py --force`, it automatically backs up `<id>_raw.mp4` -> `<id>_raw_bak.mp4` so `run_lipsync.py` won't accidentally reuse the old raw video!

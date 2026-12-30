@@ -1,0 +1,13 @@
+{
+  "name": "obscura-video",
+  "owner": {
+    "name": "Yuriy Silvestrov"
+  },
+  "plugins": [
+    {
+      "name": "obscura-video",
+      "source": "./",
+      "description": "Six-stage skill suite and data-driven Python/FFmpeg scripts for producing vertical 9:16 AI mini-series."
+    }
+  ]
+}
