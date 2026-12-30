@@ -12,6 +12,8 @@ Use this matrix in Stage 1 (`obscura-project-init`) after running `hardware_prob
 | **NVIDIA 24+ GB VRAM** (RTX 3090/4090/5090) | Local Flux.1 Dev / ComfyUI OR Gemini 3 Pro 2K | Local Wan 2.1/2.2 14B (slow) OR Cloud Veo 3.1 (fast, reliable) | **Local MuseTalk 1.5 FP32 ($0/clip)** | Local CPU/NVENC |
 
 > **Field lesson:** Even with an 8–12 GB GPU (e.g., RTX 5070 Laptop), running **MuseTalk 1.5 in FP32 locally** saves $2–$5 per episode with sharper mouth boundaries than cloud defaults, while **Gemini 3 Pro Image (2K)** + **Veo 3.1 Fast/Lite** via API wins decisively on character/location continuity and turnaround speed.
+>
+> **Antigravity image quota warning:** One episode requires **30–40 image generations** (new assets + start/end keyframes + review edits). Do **not** rely on Antigravity's built-in `image-generator` tool for episode production—users will exhaust their quota on the very first episode. Always configure a direct `GEMINI_API_KEY` or `OPENROUTER_API_KEY` in `.env` and run `scripts/generate_images.py`.
 
 ## 2. Three Setup Tiers (Per ~55–60s Episode, ~16–20 Shots)
 

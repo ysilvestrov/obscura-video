@@ -36,7 +36,10 @@ Run `python scripts/hardware_probe.py` in Stage 1 to inspect your local GPU/VRAM
 ### Prerequisites
 - **Python 3.10+** and `Pillow` (`pip install -r requirements.txt`)
 - **FFmpeg & ffprobe** on `PATH`
-- *(Optional, for local $0 lip-sync)* NVIDIA CUDA GPU (10+ GB VRAM recommended) + [MuseTalk 1.5](https://github.com/TMElyralab/MuseTalk) in an isolated venv
+- **Dedicated Image API key (`GEMINI_API_KEY` or `OPENROUTER_API_KEY`)** in `.env`
+- *(Optional, for local $0 lip-sync)* NVIDIA CUDA GPU (8+ GB VRAM recommended) + [MuseTalk 1.5](https://github.com/TMElyralab/MuseTalk) in an isolated venv
+
+> **Important (Antigravity image quota warning):** A single 60-second vertical episode typically requires **30–40 image generations** (character/location/prop assets + start/end keyframes + surgical review edits). If you use Antigravity's built-in `image-generator` tool instead of `scripts/generate_images.py` with your own `GEMINI_API_KEY` or `OPENROUTER_API_KEY`, you will hit the Antigravity image quota on the very first episode. Always run batch asset/keyframe generation through `scripts/generate_images.py` via direct Gemini API or OpenRouter.
 
 ### Install as an Antigravity Plugin
 Clone or copy this repository into your workspace `.agents/plugins/obscura-video` or global `~/.gemini/config/plugins/obscura-video`, or register its path in `plugins.json`.

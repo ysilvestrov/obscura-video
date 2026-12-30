@@ -16,6 +16,8 @@ Read [audio-and-subtitles.md](./references/audio-and-subtitles.md) for ElevenLab
 ## Workflow
 
 ### 1. Generate New Episode Assets (`assets.json`)
+> **Quota rule:** Always generate assets and keyframes via `scripts/generate_images.py` using `GEMINI_API_KEY` or `OPENROUTER_API_KEY`. Never route 30–40 episode images through Antigravity's built-in `image-generator` tool—it will hit the per-user image quota on the first episode.
+
 Preview first, then run wave-by-wave:
 
 ```bash
