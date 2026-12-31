@@ -23,12 +23,12 @@ python <plugin_root>/scripts/hardware_probe.py
 ```
 
 Check:
-- GPU vendor & VRAM (determines whether local MuseTalk 1.5 FP32 lip-sync or local image/video models are viable)
-- `ffmpeg`, `ffprobe`, Python, Pillow availability
+- GPU vendor & VRAM (determines whether local MuseTalk 1.5 FP32 lip-sync, local RIFE 30 fps interpolation, or local image/video models are viable)
+- `ffmpeg`, `ffprobe`, Python, Pillow, and `rife-ncnn-vulkan` availability
 
 ### 2. Author Creative Intake (Structured Interview)
 Ask the author cleanly (grouped, not one question at a time) for:
-1. **Series identity:** Working title, primary language (`uk`, `en`, etc.), genre/tone, target platform & max runtime (default `< 59s` for YouTube Shorts).
+1. **Series identity:** Working title, primary language (`uk`, `en`, etc.), genre/tone, target platforms (YouTube Shorts / TikTok 24 fps master + optional Instagram Reels 30 fps RIFE-interpolated output), and max runtime (default `< 59s` for YouTube Shorts).
 2. **Literary source & episode plan:** Existing novel/story/text (path or pasted excerpt) and season/episode outline if available.
 3. **Characters:** Names, ages, builds, distinguishing physical traits, signature style/wardrobe, voice personality, and relationships.
 4. **Key locations:** Main recurring spaces, mood, lighting temperature, and architectural feel.
@@ -51,7 +51,7 @@ python <plugin_root>/scripts/init_project.py \
 ```
 
 Then populate:
-- `project.json` — fill in `hardware` (`gpu`, `vram_gb`, `musetalk_dir`, `musetalk_python`), `brand` localized strings, and any custom `pricing`.
+- `project.json` — fill in `hardware` (`gpu`, `vram_gb`, `musetalk_dir`, `musetalk_python`, `rife_bin`), `delivery.instagram_30fps` (`enabled`: `true`/`false`, `provider`: `"auto"` for local-GPU-first with automatic cloud `fal.ai` fallback), `brand` localized strings, and any custom `pricing`.
 - `series_bible/story_source.md` — premise, logline, literary source links/notes.
 - `series_bible/episode_plan.md` — episode table with beats & cliffhangers.
 - `series_bible/style_guide.md` — lighting Kelvin range, camera feel, 9:16 safe zones, acoustic motifs.
@@ -68,11 +68,11 @@ Then populate:
    ```bash
    python <plugin_root>/scripts/make_endcard.py --project <project_dir>
    ```
-3. Remind the author to copy `.env.example` -> `.env` and populate only the API keys required by their selected tier (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `ELEVENLABS_API_KEY`).
+3. Remind the author to copy `.env.example` -> `.env` and populate only the API keys required by their selected tier (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `ELEVENLABS_API_KEY`, plus optional `FAL_KEY` if using cloud RIFE 30 fps interpolation without a local GPU).
 
 ## Exit Checklist (Verify Before Stage 2)
 - [ ] Workspace layout matches [project-structure.md](./references/project-structure.md).
-- [ ] `project.json` has verified `language`, `format`, `hardware`, and `pipeline.tier`.
+- [ ] `project.json` has verified `language`, `format`, `hardware`, `delivery.instagram_30fps`, and `pipeline.tier`.
 - [ ] Series Bible captures source material, characters, locations, and style guide.
 - [ ] Shared procedural SFX and `assets/brand/endcard.png` exist on disk.
 - [ ] Author confirmed the setup tier and knows which API keys to place in `.env`.

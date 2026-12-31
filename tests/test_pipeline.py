@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -16,6 +18,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import common  # noqa: E402
+import interpolate_fps  # noqa: E402
 
 
 EXPECTED_SKILLS = [
@@ -68,6 +71,7 @@ class TestPipelineEndToEnd(unittest.TestCase):
         data = json.loads(res.stdout)
         self.assertIn("gpu", data)
         self.assertIn("recommendations", data)
+        self.assertIn("local_interpolation", data["recommendations"])
         self.assertIn(data["recommendations"]["recommended_tier"], ("budget", "best-value", "best-quality"))
 
     def test_full_offline_smoke_pipeline(self) -> None:
@@ -79,6 +83,10 @@ class TestPipelineEndToEnd(unittest.TestCase):
             self.assertTrue((proj / "project.json").exists())
             self.assertTrue((proj / "voices.json").exists())
             self.assertTrue((proj / "series_bible" / "style_guide.md").exists())
+            proj_cfg = common.load_json(proj / "project.json")
+            self.assertTrue(proj_cfg["delivery"]["instagram_30fps"]["enabled"])
+            self.assertEqual(proj_cfg["delivery"]["instagram_30fps"]["target_fps"], 30)
+            self.assertEqual(proj_cfg["delivery"]["instagram_30fps"]["provider"], "auto")
 
             run_py("generate_audio.py", "--project", str(proj), "--init-shared-sfx")
             for wav in ("sfx_silence_vacuum.wav", "sfx_tension_drone.wav", "sfx_sub_boom.wav"):
@@ -211,12 +219,35 @@ class TestPipelineEndToEnd(unittest.TestCase):
             ]
             common.save_json(ep_dir / "episode.json", ep_data)
 
-            run_py("assemble.py", "--project", str(proj), "--episode", "ep01", "--final")
+            # 5a. Final assembly with --no-ig30 -> only 24 fps YouTube/TikTok master
+            run_py("assemble.py", "--project", str(proj), "--episode", "ep01", "--final", "--no-ig30")
             final_mp4 = ep_dir / "build" / "vertical_series_ep01_final.mp4"
+            ig_mp4 = ep_dir / "build" / "vertical_series_ep01_final_ig30.mp4"
             self.assertTrue(final_mp4.exists())
+            self.assertFalse(ig_mp4.exists())
             fdur, fw, fh = common.ffprobe_info(final_mp4)
             self.assertEqual((fw, fh), (1080, 1920))
             self.assertGreater(fdur, 3.5)
+            self.assertAlmostEqual(common.ffprobe_fps(final_mp4), 24.0, places=1)
+
+            # 5b. Final assembly with IG 30fps enabled (offline ffmpeg-mci backend) -> BOTH 24 fps and 30 fps files
+            run_py(
+                "assemble.py",
+                "--project",
+                str(proj),
+                "--episode",
+                "ep01",
+                "--final",
+                "--ig30",
+                "--interp-provider",
+                "ffmpeg-mci",
+            )
+            self.assertTrue(final_mp4.exists())
+            self.assertTrue(ig_mp4.exists())
+            ig_dur, ig_w, ig_h = common.ffprobe_info(ig_mp4)
+            self.assertEqual((ig_w, ig_h), (1080, 1920))
+            self.assertAlmostEqual(ig_dur, fdur, delta=0.15)
+            self.assertAlmostEqual(common.ffprobe_fps(ig_mp4), 30.0, places=1)
 
             # 6. Stage 6: Cover generation
             run_py("make_cover.py", "--project", str(proj), "--episode", "ep01")
@@ -224,6 +255,111 @@ class TestPipelineEndToEnd(unittest.TestCase):
             self.assertTrue(cov.exists())
             with Image.open(cov) as im:
                 self.assertEqual(im.size, (1080, 1920))
+
+
+class TestInterpolationRouting(unittest.TestCase):
+    def test_auto_picks_local_rife_when_gpu_and_binary_available(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            bin_path = proj / "tools" / "rife-ncnn-vulkan" / "rife-ncnn-vulkan.exe"
+            bin_path.parent.mkdir(parents=True)
+            bin_path.write_bytes(b"stub")
+            gpu = {"vendor": "nvidia", "cuda_capable": True, "max_vram_gb": 8.0, "gpus": [{"name": "RTX 5070", "vram_gb": 8.0}]}
+            provider, reason = interpolate_fps.resolve_interpolation_provider("auto", project_root=proj, gpu_info=gpu)
+            self.assertEqual(provider, "rife-ncnn-local")
+            self.assertIn("$0", reason)
+
+    def test_auto_falls_back_to_fal_cloud_on_cpu_only_machine(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / ".env").write_text("FAL_KEY=test-fal-key\n", encoding="utf-8")
+            gpu = {"vendor": "none", "cuda_capable": False, "max_vram_gb": 0.0, "gpus": []}
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("FAL_KEY", None)
+                provider, reason = interpolate_fps.resolve_interpolation_provider("auto", project_root=proj, gpu_info=gpu)
+            self.assertEqual(provider, "fal-cloud")
+            self.assertIn("cloud fal.ai fallback", reason)
+
+    def test_auto_raises_actionable_error_without_local_or_fal_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            gpu = {"vendor": "none", "cuda_capable": False, "max_vram_gb": 0.0, "gpus": []}
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("FAL_KEY", None)
+                with self.assertRaises(RuntimeError) as ctx:
+                    interpolate_fps.resolve_interpolation_provider("auto", project_root=proj, gpu_info=gpu)
+            self.assertIn("FAL_KEY", str(ctx.exception))
+            self.assertIn("--no-ig30", str(ctx.exception))
+
+    def test_fal_cloud_rest_flow_mocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            src = td / "raw_24.mp4"
+            out = td / "out_30.mp4"
+            cloud_sample = td / "cloud_120.mp4"
+            common.run_ffmpeg(["-f", "lavfi", "-i", "color=c=0x223344:s=360x640:r=24:d=1.0", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)])
+            common.run_ffmpeg(["-f", "lavfi", "-i", "color=c=0x223344:s=360x640:r=60:d=1.0", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(cloud_sample)])
+            cloud_bytes = cloud_sample.read_bytes()
+
+            class _FakeResp:
+                def __init__(self, body: bytes, status: int = 200) -> None:
+                    self._body = body
+                    self.status = status
+
+                def read(self) -> bytes:
+                    return self._body
+
+                def __enter__(self) -> "_FakeResp":
+                    return self
+
+                def __exit__(self, *args: object) -> None:
+                    return None
+
+            submitted_payloads: list[dict[str, object]] = []
+
+            def fake_urlopen(req: object, timeout: int = 60) -> _FakeResp:
+                if isinstance(req, str):
+                    return _FakeResp(cloud_bytes)
+                url = req.full_url
+                if "storage/upload/initiate" in url:
+                    return _FakeResp(json.dumps({"upload_url": "https://upload.example/put", "file_url": "https://cdn.example/raw.mp4"}).encode())
+                if url == "https://upload.example/put":
+                    return _FakeResp(b"", status=200)
+                if url.endswith("/fal-ai/rife/video"):
+                    submitted_payloads.append(json.loads(req.data.decode("utf-8")))
+                    return _FakeResp(json.dumps({
+                        "request_id": "req_123",
+                        "status_url": "https://queue.fal.run/fal-ai/rife/video/requests/req_123/status",
+                        "response_url": "https://queue.fal.run/fal-ai/rife/video/requests/req_123",
+                    }).encode())
+                if url.endswith("/status"):
+                    return _FakeResp(json.dumps({"status": "COMPLETED"}).encode())
+                if url.endswith("/requests/req_123"):
+                    return _FakeResp(json.dumps({"video": {"url": "https://cdn.example/interp.mp4"}}).encode())
+                raise AssertionError(f"Unexpected URL: {url}")
+
+            with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                interpolate_fps._interpolate_file_fal_cloud(
+                    src_mp4=src,
+                    out_mp4=out,
+                    target_fps=30,
+                    fal_key="test-key",
+                    poll_interval_sec=0.01,
+                    tmp_parent=td,
+                )
+
+            self.assertTrue(out.exists())
+            self.assertAlmostEqual(common.ffprobe_fps(out), 30.0, places=1)
+            self.assertEqual(len(submitted_payloads), 1)
+            self.assertTrue(submitted_payloads[0]["use_scene_detection"])
+            self.assertEqual(submitted_payloads[0]["video_url"], "https://cdn.example/raw.mp4")
+
+    def test_init_project_no_ig30_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "no_ig_series"
+            run_py("init_project.py", "--dir", str(proj), "--title", "Single Output", "--no-ig30")
+            cfg = common.load_json(proj / "project.json")
+            self.assertFalse(cfg["delivery"]["instagram_30fps"]["enabled"])
 
 
 if __name__ == "__main__":

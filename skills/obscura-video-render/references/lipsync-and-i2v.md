@@ -23,3 +23,9 @@ Running lip-sync across an entire 4–6s clip often degrades jaw sharpness durin
   $$\text{lipsync.offset\_ms} = \text{round}\big((\text{clip\_in\_sec} + \text{tts.offset\_sec}) \times 1000\big)$$
 - Example: if `clip_in_sec = 0.30` and `tts.offset_sec = 3.60`, set `lipsync.offset_ms = 3900`.
 - Remember: whenever you regenerate a clip with `generate_clips.py --force`, it automatically backs up `<id>_raw.mp4` -> `<id>_raw_bak.mp4` so `run_lipsync.py` won't accidentally reuse the old raw video!
+
+## 4. 24 fps Master vs 30 fps Instagram Reels Interpolation
+- **Native I2V FPS is 24 fps:** Veo 3.1 Fast/Lite and Wan 3.0 all generate native 24 fps frames. Never use simple frame-duplication (`ffmpeg -r 30`) — it introduces 4:1 cadence judder on motion.
+- **Per-Shot Local RIFE v4.6 (`rife-ncnn-local`):** `assemble.py --final` interpolates each shot segment independently *before* concatenating and *before* burning ASS subtitles, using arbitrary timestep (`-n`) to hit exact 30 fps per shot. The static endcard is rendered natively at 30 fps, and ASS subtitles are burned at 30 fps so typography stays sharp and zero cross-cut ghosting occurs.
+- **Automatic Cloud Fallback (`fal-cloud`):** If the local machine has no capable GPU (or local RIFE is not installed), `provider: "auto"` automatically routes the pre-subtitle assembled video to `fal-ai/rife/video` (`FAL_KEY`) with `use_scene_detection: true`, then normalizes to exact 30 fps and burns native 30 fps subtitles locally.
+- **Standalone tool:** You can also interpolate any existing MP4 directly with `python scripts/interpolate_fps.py --project . --input in.mp4 --output out_ig30.mp4 --target-fps 30`.

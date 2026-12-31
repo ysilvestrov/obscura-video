@@ -104,8 +104,25 @@ def estimate_episode(
     ls_rate = float(pricing["lipsync_per_sec"].get(ls_provider, 0.0))
     ls_cost = lipsync_sec * ls_rate
 
+    # 7. Optional 30fps Instagram Reels interpolation
+    ig_cfg = {
+        **(((proj.get("delivery") or {}).get("instagram_30fps")) or {}),
+        **(((ep.get("delivery") or {}).get("instagram_30fps")) or {}),
+    }
+    ig_enabled = bool(ig_cfg.get("enabled", False))
+    ig_provider = str(ig_cfg.get("provider", "auto")) if ig_enabled else "none"
+    if not ig_enabled:
+        interp_cost = 0.0
+    elif ig_provider == "auto":
+        # Estimate $0 if local RIFE configured or capable NVIDIA/Apple GPU; cloud rate otherwise
+        hw = proj.get("hardware") or {}
+        local_likely = bool(hw.get("rife_bin") or hw.get("rife_dir") or float(hw.get("vram_gb") or 0.0) >= 4.0)
+        interp_cost = 0.0 if local_likely else float(pricing["interpolation_per_episode"].get("fal-cloud", 0.05))
+    else:
+        interp_cost = float(pricing["interpolation_per_episode"].get(ig_provider, 0.0))
+
     img_cost = (asset_gens + kf_gens) * img_rate
-    subtotal = img_cost + tts_cost + sfx_cost + video_cost + ls_cost
+    subtotal = img_cost + tts_cost + sfx_cost + video_cost + ls_cost + interp_cost
     with_buffer = subtotal * (1.0 + reroll_buffer)
     content_dur = sum(float(s.get("duration_sec", 0.0)) for s in shots)
     endcard_dur = float((ep.get("endcard") or {}).get("duration_sec", 0.0)) if (ep.get("endcard") or {}).get("enabled", True) else 0.0
@@ -124,6 +141,12 @@ def estimate_episode(
             "sfx": {"cloud_clips": sfx_cloud_count, "cost_usd": round(sfx_cost, 2)},
             "video_i2v": {"gen_seconds": video_sec_total, "cost_usd": round(video_cost, 2), "shots": shot_rows},
             "lipsync": {"provider": ls_provider, "est_seconds": round(lipsync_sec, 1), "cost_usd": round(ls_cost, 2)},
+            "interpolation": {
+                "enabled": ig_enabled,
+                "provider": ig_provider,
+                "target_fps": int(ig_cfg.get("target_fps", 30)) if ig_enabled else None,
+                "cost_usd": round(interp_cost, 2),
+            },
         },
         "subtotal_usd": round(subtotal, 2),
         "reroll_buffer_pct": int(reroll_buffer * 100),
@@ -142,6 +165,11 @@ def print_estimate(est: dict[str, Any]) -> None:
     print(f"  SFX ({b['sfx']['cloud_clips']} cloud clips):                         ${b['sfx']['cost_usd']:6.2f}")
     print(f"  Video I2V ({b['video_i2v']['gen_seconds']} gen-sec):                        ${b['video_i2v']['cost_usd']:6.2f}")
     print(f"  Lip-Sync ({b['lipsync']['est_seconds']}s via {b['lipsync']['provider']}):         ${b['lipsync']['cost_usd']:6.2f}")
+    if b["interpolation"]["enabled"]:
+        print(
+            f"  IG {b['interpolation']['target_fps']}fps Interp ({b['interpolation']['provider']}):             "
+            f"${b['interpolation']['cost_usd']:6.2f}"
+        )
     print("-" * 64)
     print(f"  Base subtotal:                                     ${est['subtotal_usd']:6.2f}")
     print(f"  Recommended budget (+{est['reroll_buffer_pct']}% re-roll buffer):          ${est['recommended_budget_usd']:6.2f}")

@@ -24,6 +24,9 @@ ELEVENLABS_API_KEY=
 
 # Optional (only if using cloud lip-sync instead of local MuseTalk):
 SYNC_API_KEY=
+
+# Optional (only if using cloud RIFE 30fps interpolation for Instagram Reels when local GPU is unavailable):
+FAL_KEY=
 """
 
 GITIGNORE_TEMPLATE = """# Secrets & environments
@@ -92,6 +95,7 @@ def init_project(
     max_duration_sec: float,
     brand_name: str,
     force: bool,
+    instagram_30fps: bool = True,
 ) -> Path:
     if tier not in SETUP_TIERS:
         raise ValueError(f"Unknown tier '{tier}'. Choose from: {', '.join(SETUP_TIERS)}")
@@ -142,6 +146,20 @@ def init_project(
                     "vram_gb": 0,
                     "musetalk_dir": "",
                     "musetalk_python": "",
+                    "rife_bin": "",
+                    "rife_dir": "",
+                    "rife_python": "",
+                },
+                "delivery": {
+                    "instagram_30fps": {
+                        "enabled": bool(instagram_30fps),
+                        "target_fps": 30,
+                        "provider": "auto",
+                        "suffix": "_ig30",
+                        "cloud_model": "fal-ai/rife/video",
+                        "fal_num_frames": 4,
+                        "rife_model": "rife-v4.6",
+                    }
                 },
                 "pipeline": {
                     "tier": tier,
@@ -221,6 +239,7 @@ def main() -> None:
     parser.add_argument("--fps", type=int, default=24)
     parser.add_argument("--max-duration", type=float, default=59.0, help="Target max duration in seconds (incl. endcard)")
     parser.add_argument("--brand-name", type=str, default="Obscura.", help="Brand name for endcard")
+    parser.add_argument("--no-ig30", action="store_true", help="Disable dual 30fps Instagram Reels delivery in project.json")
     parser.add_argument("--force", action="store_true", help="Overwrite existing config/template files")
     args = parser.parse_args()
 
@@ -236,6 +255,7 @@ def main() -> None:
         max_duration_sec=args.max_duration,
         brand_name=args.brand_name,
         force=args.force,
+        instagram_30fps=not args.no_ig30,
     )
     print(f"Initialized obscura-video project '{args.title}' ({args.tier}) at: {root}")
 

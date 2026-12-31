@@ -50,15 +50,21 @@ python <plugin_root>/scripts/run_lipsync.py --project <project_dir> --episode ep
 
 > `run_lipsync.py` automatically preserves the original raw clip at `clips/<shot_id>_raw.mp4`, runs MuseTalk 1.5 in full **FP32** strictly inside the speech window, and alpha-crossfades back to untouched raw video outside speech.
 
-### 4. Assemble Final Episode Video
-Build the final mastered MP4 with burned-in ASS subtitles, flashback grading/retime, acoustic beds, 2-pass linear `-16 LUFS` loudnorm, and endcard:
+### 4. Assemble Final Episode Video (Dual-Platform Delivery)
+Build the final mastered MP4(s) with burned-in ASS subtitles, flashback grading/retime, acoustic beds, 2-pass linear `-16 LUFS` loudnorm, and endcard:
 
 ```bash
 python <plugin_root>/scripts/assemble.py --project <project_dir> --episode epNN --final
 ```
 
+When `project.json -> delivery.instagram_30fps.enabled` is `true` (default), `--final` automatically generates **two files**:
+1. `episodes/epNN/build/<slug>_epNN_final.mp4` — native **24 fps** master (YouTube Shorts & TikTok).
+2. `episodes/epNN/build/<slug>_epNN_final_ig30.mp4` — **30 fps** RIFE-interpolated build for Instagram Reels (local GPU RIFE v4.6 per-shot when available, or automatic cloud `fal-ai/rife/video` fallback when local GPU cannot run it; subtitles burned natively at 30 fps after interpolation).
+
+> During fast review iterations you can skip the 30 fps build with `--no-ig30`, and re-enable it (or force it via `--ig30`) on the final sign-off render.
+
 ### 5. Deliver for Author Review
 Present to the author (in `project.json -> language`):
-1. Clickable link to `episodes/epNN/build/<slug>_epNN_final.mp4`.
-2. Summary of final runtime, clips rendered, lip-synced shots, and actual I2V spend.
+1. Clickable links to `episodes/epNN/build/<slug>_epNN_final.mp4` (24 fps YouTube/TikTok) and, if enabled, `episodes/epNN/build/<slug>_epNN_final_ig30.mp4` (30 fps Instagram Reels).
+2. Summary of final runtime, clips rendered, lip-synced shots, interpolation backend used (local RIFE vs cloud `fal.ai`), and actual spend.
 3. Ask the author to log review notes with shot IDs or timestamps (e.g., `S03_02a`, `0:19`) so Stage 5 (`obscura-review-fixes`) can apply surgical fixes cleanly.

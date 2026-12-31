@@ -44,6 +44,13 @@ DEFAULT_PRICING: dict[str, Any] = {
         "sync-cloud": 0.05,
         "none": 0.0,
     },
+    "interpolation_per_episode": {
+        "rife-ncnn-local": 0.0,
+        "rife-torch-local": 0.0,
+        "fal-cloud": 0.05,
+        "ffmpeg-mci": 0.0,
+        "none": 0.0,
+    },
 }
 
 SETUP_TIERS: dict[str, dict[str, Any]] = {
@@ -200,6 +207,43 @@ def ffprobe_info(path: Path) -> tuple[float, int, int]:
     if vs:
         return dur, int(vs[0]["width"]), int(vs[0]["height"])
     return dur, 0, 0
+
+
+def ffprobe_fps(path: Path) -> float:
+    """Return video frame rate (fps) for a media file, or 0.0 if unavailable."""
+    out = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=avg_frame_rate,r_frame_rate",
+            "-of",
+            "json",
+            str(path),
+        ],
+        text=True,
+    )
+    d = json.loads(out)
+    streams = d.get("streams") or []
+    if not streams:
+        return 0.0
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        raw = str(streams[0].get(key) or "")
+        if "/" in raw:
+            num, den = raw.split("/", 1)
+            if float(den) > 0 and float(num) > 0:
+                return round(float(num) / float(den), 3)
+        elif raw:
+            try:
+                val = float(raw)
+                if val > 0:
+                    return round(val, 3)
+            except ValueError:
+                pass
+    return 0.0
 
 
 def escape_ffmpeg_filter_path(path: Path) -> str:

@@ -4,12 +4,13 @@ Use this matrix in Stage 1 (`obscura-project-init`) after running `hardware_prob
 
 ## 1. Hardware Capability Matrix
 
-| Local Machine Profile | Images (Refs & Keyframes) | Video (I2V 9:16 Clips) | Lip-Sync | FFmpeg Assembly |
-| :--- | :--- | :--- | :--- | :--- |
-| **No CUDA GPU / Laptop / Apple Silicon** | Cloud API (Gemini / OpenRouter) | Cloud API (OpenRouter Veo 3.1) | Cloud API (Sync.so) or avoid tight front-mouth shots | Local CPU (fast) |
-| **NVIDIA 6 GB VRAM** (RTX 3060 Laptop) | Cloud API recommended | Cloud API (OpenRouter Veo 3.1) | Local MuseTalk 1.5 FP16 (test quality) or Cloud fallback | Local CPU/NVENC |
-| **NVIDIA 8–16 GB VRAM** (RTX 4060/4070/5070) | Cloud API (Gemini 3 Pro 2K for multi-ref consistency) | Cloud API (OpenRouter Veo 3.1 Fast/Lite) | **Local MuseTalk 1.5 FP32 ($0/clip — optimal!)** | Local CPU/NVENC |
-| **NVIDIA 24+ GB VRAM** (RTX 3090/4090/5090) | Local Flux.1 Dev / ComfyUI OR Gemini 3 Pro 2K | Local Wan 2.1/2.2 14B (slow) OR Cloud Veo 3.1 (fast, reliable) | **Local MuseTalk 1.5 FP32 ($0/clip)** | Local CPU/NVENC |
+| Local Machine Profile | Images (Refs & Keyframes) | Video (I2V 9:16 Clips) | Lip-Sync | 24->30 fps Reels Interpolation | FFmpeg Assembly |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **No CUDA GPU / CPU-only Laptop** | Cloud API (Gemini / OpenRouter) | Cloud API (OpenRouter Veo 3.1) | Cloud API (Sync.so) or avoid tight front-mouth shots | **Cloud RIFE (`fal-ai/rife/video` via `FAL_KEY`, ~$0.05/ep)** | Local CPU (fast) |
+| **Apple Silicon (M1–M4)** | Cloud API (Gemini / OpenRouter) | Cloud API (OpenRouter Veo 3.1) | Cloud API (Sync.so) or profile framing | **Local RIFE v4.6 (`rife-ncnn-vulkan` MoltenVK, $0)** or Cloud `fal.ai` | Local CPU/VideoToolbox |
+| **NVIDIA 4–6 GB VRAM** (RTX 3050/3060) | Cloud API recommended | Cloud API (OpenRouter Veo 3.1) | Local MuseTalk 1.5 FP16 (6 GB+) or Cloud fallback | **Local RIFE v4.6 (`rife-ncnn-vulkan`, $0)** | Local CPU/NVENC |
+| **NVIDIA 8–16 GB VRAM** (RTX 4060/4070/5070) | Cloud API (Gemini 3 Pro 2K for multi-ref consistency) | Cloud API (OpenRouter Veo 3.1 Fast/Lite) | **Local MuseTalk 1.5 FP32 ($0/clip — optimal!)** | **Local RIFE v4.6 (`rife-ncnn-vulkan`, $0 — per-shot!)** | Local CPU/NVENC |
+| **NVIDIA 24+ GB VRAM** (RTX 3090/4090/5090) | Local Flux.1 Dev / ComfyUI OR Gemini 3 Pro 2K | Local Wan 2.1/2.2 14B (slow) OR Cloud Veo 3.1 (fast, reliable) | **Local MuseTalk 1.5 FP32 ($0/clip)** | **Local RIFE v4.6 (`rife-ncnn-vulkan` or Practical-RIFE, $0)** | Local CPU/NVENC |
 
 > **Field lesson:** Even with an 8–12 GB GPU (e.g., RTX 5070 Laptop), running **MuseTalk 1.5 in FP32 locally** saves $2–$5 per episode with sharper mouth boundaries than cloud defaults, while **Gemini 3 Pro Image (2K)** + **Veo 3.1 Fast/Lite** via API wins decisively on character/location continuity and turnaround speed.
 >
@@ -54,3 +55,14 @@ When the author chooses local lip-sync:
    }
    ```
 4. Always run FP32 (never `--use_float16`) and set `TORCH_COMPILE_DISABLE=1` on Windows/Blackwell GPUs (`run_lipsync.py` sets this automatically).
+
+## 4. Instagram Reels 30 fps Frame Interpolation (Local RIFE vs Cloud fal.ai)
+I2V generators (Veo 3.1, Wan 3.0) output natively at **24 fps**, which is ideal for YouTube Shorts and TikTok, while Instagram Reels recommends **30 fps**.
+When `project.json -> delivery.instagram_30fps.enabled` is `true`, `assemble.py --final` outputs **two files**:
+1. `<slug>_epNN_final.mp4` — native **24 fps** master (YouTube Shorts / TikTok).
+2. `<slug>_epNN_final_ig30.mp4` — **30 fps** RIFE-interpolated build for Instagram Reels (interpolated *before* burning ASS subtitles so text stays razor-sharp at 30 fps).
+
+With `provider: "auto"` (default):
+- **Local GPU capable (NVIDIA >= 4 GB VRAM or Apple Silicon) + `rife-ncnn-vulkan` installed:** runs **local RIFE v4.6** (`$0`) per shot with arbitrary timestep (`-n`), preventing any cross-cut frame blending. Download the portable `nihui/rife-ncnn-vulkan` release into `<project>/tools/rife-ncnn-vulkan/` and record `hardware.rife_bin` in `project.json`.
+- **No capable local GPU (or local RIFE not installed) + `FAL_KEY` in `.env`:** automatically falls back to **cloud RIFE (`fal-ai/rife/video`)** with `use_scene_detection: true` (~`$0.05`/episode).
+- **Toggle on/off anytime:** set `delivery.instagram_30fps.enabled` in `project.json` (or per-episode in `episode.json`), or override on CLI via `--ig30` / `--no-ig30`.

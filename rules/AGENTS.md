@@ -21,4 +21,5 @@ Load the matching skill before executing any stage:
 - **Spatial & wardrobe lock:** Never generate keyframes without first locking character outfits/footwear for the episode and canonical location geometry (`floor_plan_*.md` with named camera axes).
 - **Shorts duration discipline:** Keep total runtime (including endcard) strictly under `format.max_duration_sec` (default `59.0s` for YouTube Shorts < 60s threshold).
 - **Safe zones:** Keep eyes, hero props, and burned-in ASS subtitles inside the upper/center 60% of the 9:16 frame (avoid bottom 20% and right UI column).
+- **Dual-platform FPS delivery:** Keep native `24 fps` for YouTube Shorts / TikTok (`*_final.mp4`) and, when `delivery.instagram_30fps.enabled` is `true`, generate the `30 fps` Instagram Reels build (`*_final_ig30.mp4`) via neural RIFE interpolation (local GPU first, automatic cloud `fal.ai` fallback) *before* burning subtitles.
 - **Surgical fixes only:** In Stage 5, diagnose the cheapest layer (timing/subtitle -> audio -> lip-sync offset -> single keyframe edit -> single clip re-roll) and always use `--only` / `--shot` rather than re-running the whole episode.
