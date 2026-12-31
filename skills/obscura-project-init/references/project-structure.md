@@ -37,5 +37,5 @@ Every project initialized by `scripts/init_project.py` follows this exact layout
         │   ├── tts/                    # Generated 48kHz stereo dialogue WAVs
         │   └── sfx/                    # Generated 48kHz stereo Foley WAVs
         ├── clips/                      # Generated I2V MP4s (+ *_raw.mp4 backups before lip-sync)
-        └── build/                      # <slug>_ep01_animatic.mp4, <slug>_ep01_final.mp4, _tmp/
+        └── build/                      # <slug>_ep01_animatic.mp4, <slug>_ep01_final.mp4 (24fps), <slug>_ep01_final_ig30.mp4 (30fps Reels), _tmp/
 ```

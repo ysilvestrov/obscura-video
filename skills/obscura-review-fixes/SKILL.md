@@ -56,7 +56,7 @@ Always run fixes in strict order so downstream steps pick up updated files:
    ```bash
    python <plugin_root>/scripts/assemble.py --project <project_dir> --episode epNN --final
    ```
-   (Or `--animatic` if still in Stage 3 review!)
+   (Use `--no-ig30` during quick intermediate fix passes, then run without `--no-ig30` to refresh both the 24 fps YouTube/TikTok master and 30 fps Instagram Reels build; or `--animatic` if still in Stage 3 review!)
 
 ### 3. Verify & Log Lessons Learned
 - Re-check total duration `< format.max_duration_sec`.

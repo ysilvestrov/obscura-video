@@ -16,11 +16,11 @@ Read [release-pack-template.md](./references/release-pack-template.md) for platf
 
 ## Workflow
 
-### 1. Verify Final Video & Endcard
-Confirm the final deliverable exists and check its specs (`1080x1920`, `< max_duration_sec`, audio present):
+### 1. Verify Final Video Deliverables & Endcard
+Confirm the final deliverable(s) exist and check specs (`1080x1920`, `< max_duration_sec`, audio present, expected FPS — `24 fps` for YouTube Shorts / TikTok master and `30 fps` for `_ig30.mp4` if `delivery.instagram_30fps.enabled` is `true`):
 
 ```bash
-ffprobe -v error -show_entries format=duration:stream=codec_type,width,height -of json <final_mp4>
+ffprobe -v error -show_entries format=duration:stream=codec_type,width,height,avg_frame_rate -of json <final_mp4>
 ```
 
 If `assets/brand/endcard.png` needs to be created or refreshed, run:
@@ -54,7 +54,8 @@ Draft `episodes/epNN/release_pack.md` in `project.json -> language` based on `<p
 
 ### 4. Final Delivery Summary
 Present clickable links to:
-- Final video (`episodes/epNN/build/<slug>_epNN_final.mp4`)
+- Final video (YouTube Shorts / TikTok, 24 fps): `episodes/epNN/build/<slug>_epNN_final.mp4`
+- Final video (Instagram Reels, 30 fps interpolated — if enabled): `episodes/epNN/build/<slug>_epNN_final_ig30.mp4`
 - Episode cover (`assets/covers/cover_epNN.jpg`)
 - Release pack (`episodes/epNN/release_pack.md`)
 

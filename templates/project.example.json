@@ -19,9 +19,23 @@
   },
   "hardware": {
     "gpu": "NVIDIA RTX 5070",
-    "vram_gb": 12,
+    "vram_gb": 8.0,
     "musetalk_dir": "tools/MuseTalk",
-    "musetalk_python": ".venv_lipsync/Scripts/python.exe"
+    "musetalk_python": ".venv_lipsync/Scripts/python.exe",
+    "rife_bin": "tools/rife-ncnn-vulkan/rife-ncnn-vulkan.exe",
+    "rife_dir": "",
+    "rife_python": ""
+  },
+  "delivery": {
+    "instagram_30fps": {
+      "enabled": true,
+      "target_fps": 30,
+      "provider": "auto",
+      "suffix": "_ig30",
+      "cloud_model": "fal-ai/rife/video",
+      "fal_num_frames": 4,
+      "rife_model": "rife-v4.6"
+    }
   },
   "pipeline": {
     "tier": "best-value",

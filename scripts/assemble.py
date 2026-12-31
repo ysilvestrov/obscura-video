@@ -3,15 +3,21 @@
 Features:
 - Animatic mode: Ken Burns zoompan, start->end keyframe split, optional top-left shot ID review badges
 - Final mode: I2V clips with clip_in_sec trims, optional retime_segments, flashback visual grading preset
+- Dual-platform final delivery:
+  1. Native 24 fps master (<slug>_<ep>_final.mp4) for YouTube Shorts / TikTok
+  2. Optional RIFE-interpolated 30 fps Instagram Reels build (<slug>_<ep>_final_ig30.mp4),
+     toggled via project.json -> delivery.instagram_30fps.enabled (or --ig30 / --no-ig30),
+     using local GPU RIFE when available or cloud fal.ai RIFE automatically when local GPU cannot run it.
 - Multi-zone acoustic beds (looping/crossfading room tone & hums), TTS highpass & trims, Foley SFX, endcard
 - 2-pass linear EBU R128 loudness normalization (-16 LUFS default)
-- Burned-in ASS subtitles in 9:16 safe zones
+- Burned-in ASS subtitles in 9:16 safe zones (burned natively AFTER interpolation for sharp 30 fps text)
 
 Usage:
   python scripts/assemble.py --project . --episode ep01 --animatic
   python scripts/assemble.py --project . --episode ep01 --animatic --no-badges
   python scripts/assemble.py --project . --episode ep01 --final
-  python scripts/assemble.py --project . --episode ep01 --final --out episodes/ep01/build/custom_v2.mp4
+  python scripts/assemble.py --project . --episode ep01 --final --no-ig30
+  python scripts/assemble.py --project . --episode ep01 --final --ig30 --interp-provider auto
 """
 from __future__ import annotations
 
@@ -23,6 +29,7 @@ from typing import Any
 
 from common import (
     escape_ffmpeg_filter_path,
+    ffprobe_fps,
     ffprobe_info,
     find_fonts_dir,
     find_system_font,
@@ -31,6 +38,7 @@ from common import (
     resolve_ref_path,
     run_ffmpeg,
 )
+from interpolate_fps import VALID_PROVIDERS, interpolate_video_segments
 
 
 def parse_resolution(res: str) -> tuple[int, int]:
@@ -259,6 +267,66 @@ def resolve_audio_file(project_root: Path, ep_path: Path, raw: str, default_sub:
     return ep_path / "audio" / default_sub / p
 
 
+def mux_with_subtitles(
+    video_in: Path,
+    audio_in: Path,
+    ass_path: Path,
+    burn_subtitles: bool,
+    fps: int,
+    out_mp4: Path,
+) -> Path:
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    mux_cmd = ["-i", str(video_in), "-i", str(audio_in)]
+    if burn_subtitles and ass_path.exists():
+        fonts_dir = find_fonts_dir()
+        ass_esc = escape_ffmpeg_filter_path(ass_path)
+        if fonts_dir:
+            vf_sub = f"ass='{ass_esc}':fontsdir='{escape_ffmpeg_filter_path(fonts_dir)}'"
+        else:
+            vf_sub = f"ass='{ass_esc}'"
+        mux_cmd.extend(["-vf", vf_sub])
+
+    mux_cmd.extend(
+        [
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-r", str(fps),
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest",
+            str(out_mp4),
+        ]
+    )
+    run_ffmpeg(mux_cmd)
+    return out_mp4
+
+
+def resolve_ig30_config(
+    proj: dict[str, Any],
+    ep_data: dict[str, Any],
+    ig30_override: bool | None = None,
+    ig_fps_override: int | None = None,
+    provider_override: str | None = None,
+) -> dict[str, Any]:
+    proj_ig = ((proj.get("delivery") or {}).get("instagram_30fps")) or {}
+    ep_ig = ((ep_data.get("delivery") or {}).get("instagram_30fps")) or {}
+    cfg = {
+        "enabled": False,
+        "target_fps": 30,
+        "provider": "auto",
+        "suffix": "_ig30",
+        "cloud_model": "fal-ai/rife/video",
+        "fal_num_frames": 4,
+        "rife_model": "rife-v4.6",
+        **proj_ig,
+        **ep_ig,
+    }
+    if ig30_override is not None:
+        cfg["enabled"] = ig30_override
+    if ig_fps_override is not None:
+        cfg["target_fps"] = int(ig_fps_override)
+    if provider_override is not None:
+        cfg["provider"] = provider_override
+    return cfg
+
+
 def assemble_episode(
     project_root: Path,
     ep_id: str,
@@ -267,6 +335,9 @@ def assemble_episode(
     show_badges: bool,
     burn_subtitles: bool,
     out_override: Path | None,
+    ig30_override: bool | None = None,
+    ig_fps_override: int | None = None,
+    interp_provider_override: str | None = None,
 ) -> Path:
     proj = load_project(project_root)
     ep_path, ep_data = load_episode(project_root, ep_id)
@@ -284,6 +355,7 @@ def assemble_episode(
     if not shots:
         raise ValueError(f"No shots defined in {ep_path / 'episode.json'}")
 
+    shot_video_files: list[Path] = []
     video_files: list[Path] = []
     timeline_starts: dict[str, float] = {}
     timeline_ends: dict[str, float] = {}
@@ -295,6 +367,7 @@ def assemble_episode(
         dur = float(s["duration_sec"])
         timeline_starts[sid] = cursor
         vf_path = build_shot_video(s, kf_dir, clips_dir, tmp_dir, width, height, fps, is_animatic, allow_mixed, show_badges)
+        shot_video_files.append(vf_path)
         video_files.append(vf_path)
         end_t = round(cursor + dur, 3)
         timeline_ends[sid] = end_t
@@ -307,10 +380,12 @@ def assemble_episode(
     endcard_img_raw = endcard_cfg.get("image") or endcard_cfg.get("endcard_image")
     endcard_dur = float(endcard_cfg.get("duration_sec", endcard_cfg.get("endcard_duration_sec", 1.6)))
     total_dur = content_end
+    resolved_endcard_png: Path | None = None
 
     if endcard_enabled and endcard_img_raw:
         ec_path = resolve_ref_path(project_root, ep_path, endcard_img_raw)
         if ec_path.exists():
+            resolved_endcard_png = ec_path
             ec_mp4 = tmp_dir / "endcard.mp4"
             run_ffmpeg(
                 [
@@ -485,33 +560,45 @@ def assemble_episode(
         target_lra=float(mastering.get("target_lra", 11.0)),
     )
 
-    # 3. Burn ASS subtitles (if present) and mux final MP4
+    # 3. Burn ASS subtitles (if present) and mux primary master MP4 (24 fps YouTube Shorts / TikTok)
     slug = proj.get("project_slug", "series")
     default_out = build_dir / f"{slug}_{ep_path.name}_{'animatic' if is_animatic else 'final'}.mp4"
     final_mp4 = out_override.resolve() if out_override else default_out
-    final_mp4.parent.mkdir(parents=True, exist_ok=True)
-
     ass_path = ep_path / "subtitles.ass"
-    mux_cmd = ["-i", str(raw_video), "-i", str(mixed_audio)]
-    if burn_subtitles and ass_path.exists():
-        fonts_dir = find_fonts_dir()
-        ass_esc = escape_ffmpeg_filter_path(ass_path)
-        if fonts_dir:
-            vf_sub = f"ass='{ass_esc}':fontsdir='{escape_ffmpeg_filter_path(fonts_dir)}'"
-        else:
-            vf_sub = f"ass='{ass_esc}'"
-        mux_cmd.extend(["-vf", vf_sub])
 
-    mux_cmd.extend(
-        [
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-r", str(fps),
-            "-c:a", "aac", "-b:a", "192k",
-            "-shortest",
-            str(final_mp4),
-        ]
-    )
-    run_ffmpeg(mux_cmd)
-    print(f"Built {mode_label} ({total_dur:.2f}s) -> {final_mp4}")
+    mux_with_subtitles(raw_video, mixed_audio, ass_path, burn_subtitles, fps, final_mp4)
+    print(f"Built {mode_label} ({total_dur:.2f}s @ {fps} fps, YouTube/TikTok) -> {final_mp4}")
+
+    # 4. Optional interpolated 30 fps delivery for Instagram Reels (final mode only)
+    ig_cfg = resolve_ig30_config(proj, ep_data, ig30_override, ig_fps_override, interp_provider_override)
+    if (not is_animatic) and bool(ig_cfg.get("enabled")):
+        ig_fps = int(ig_cfg.get("target_fps", 30))
+        if ig_fps != fps:
+            suffix = str(ig_cfg.get("suffix", "_ig30"))
+            ig_mp4 = final_mp4.with_name(f"{final_mp4.stem}{suffix}{final_mp4.suffix}")
+            raw_ig_video = tmp_dir / f"video_raw_{ig_fps}fps.mp4"
+            _, resolved_provider = interpolate_video_segments(
+                shot_segments=shot_video_files,
+                raw_video=raw_video,
+                out_video=raw_ig_video,
+                target_fps=ig_fps,
+                provider=str(ig_cfg.get("provider", "auto")),
+                project_root=project_root,
+                hw_cfg=proj.get("hardware") or {},
+                ig_cfg=ig_cfg,
+                endcard_png=resolved_endcard_png,
+                endcard_dur=endcard_dur if resolved_endcard_png else 0.0,
+                resolution=(width, height),
+                tmp_dir=tmp_dir / f"interp_{ig_fps}fps",
+            )
+            mux_with_subtitles(raw_ig_video, mixed_audio, ass_path, burn_subtitles, ig_fps, ig_mp4)
+            actual_fps = ffprobe_fps(ig_mp4)
+            print(
+                f"Built Instagram Reels ({total_dur:.2f}s @ {actual_fps:.0f} fps via {resolved_provider}) -> {ig_mp4}"
+            )
+        else:
+            print(f"Skipping Instagram delivery: target_fps ({ig_fps}) matches master fps ({fps}).")
+
     return final_mp4
 
 
@@ -525,10 +612,21 @@ def main() -> None:
     parser.add_argument("--no-badges", action="store_true", help="Hide shot ID review badges in animatic mode")
     parser.add_argument("--no-subtitles", action="store_true", help="Skip burning subtitles.ass")
     parser.add_argument("--out", type=Path, default=None, help="Override output MP4 path")
+    ig_group = parser.add_mutually_exclusive_group()
+    ig_group.add_argument("--ig30", action="store_true", help="Force-enable 30 fps interpolated Instagram Reels output in --final mode")
+    ig_group.add_argument("--no-ig30", action="store_true", help="Disable 30 fps Instagram Reels output even if enabled in project.json")
+    parser.add_argument("--ig-fps", type=int, default=None, help="Override Instagram target FPS (default: 30)")
+    parser.add_argument(
+        "--interp-provider",
+        choices=list(VALID_PROVIDERS),
+        default=None,
+        help="Override interpolation provider (auto, rife-ncnn-local, rife-torch-local, fal-cloud, ffmpeg-mci)",
+    )
     args = parser.parse_args()
 
     is_animatic = args.animatic or (not args.final)
     show_badges = is_animatic and (not args.no_badges)
+    ig30_override = True if args.ig30 else (False if args.no_ig30 else None)
     assemble_episode(
         project_root=args.project.resolve(),
         ep_id=args.episode,
@@ -537,6 +635,9 @@ def main() -> None:
         show_badges=show_badges,
         burn_subtitles=not args.no_subtitles,
         out_override=args.out,
+        ig30_override=ig30_override,
+        ig_fps_override=args.ig_fps,
+        interp_provider_override=args.interp_provider,
     )
 
 
