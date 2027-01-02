@@ -51,6 +51,10 @@ Always run fixes in strict order so downstream steps pick up updated files:
    ```bash
    python <plugin_root>/scripts/run_lipsync.py --project <project_dir> --episode epNN --shot <ID1,ID2>
    ```
+   If `project.json -> colab.enabled` is `true`, also refresh ONLY the re-rolled shot(s) through Colab so they match the episode's `1080×1920` SeedVR2 sharpness & `LatentSync 1.6` lip-sync:
+   ```bash
+   python <plugin_root>/scripts/colab_enhance.py --project <project_dir> --episode epNN --run --only <ID1,ID2>
+   ```
 5. **Subtitles & Re-Assembly:**
    Update `episodes/epNN/subtitles.ass` and `episode.json` trims/gains, then rebuild:
    ```bash

@@ -18,6 +18,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import common  # noqa: E402
+import colab_enhance  # noqa: E402
 import interpolate_fps  # noqa: E402
 
 
@@ -72,6 +73,9 @@ class TestPipelineEndToEnd(unittest.TestCase):
         self.assertIn("gpu", data)
         self.assertIn("recommendations", data)
         self.assertIn("local_interpolation", data["recommendations"])
+        self.assertIn("colab_quality_pass", data["recommendations"])
+        self.assertIn("colab_cli", data["tools"])
+        self.assertIn("colab_authenticated", data["tools"])
         self.assertIn(data["recommendations"]["recommended_tier"], ("budget", "best-value", "best-quality"))
 
     def test_full_offline_smoke_pipeline(self) -> None:
@@ -360,6 +364,67 @@ class TestInterpolationRouting(unittest.TestCase):
             run_py("init_project.py", "--dir", str(proj), "--title", "Single Output", "--no-ig30")
             cfg = common.load_json(proj / "project.json")
             self.assertFalse(cfg["delivery"]["instagram_30fps"]["enabled"])
+            self.assertFalse(cfg["colab"]["enabled"])
+
+    def test_init_project_colab_flag_and_safe_tail_trim(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "colab_series"
+            run_py("init_project.py", "--dir", str(proj), "--title", "Colab Series", "--colab")
+            cfg = common.load_json(proj / "project.json")
+            self.assertTrue(cfg["colab"]["enabled"])
+            self.assertTrue(cfg["colab"]["trim_to_used_window"])
+
+            # Normal clip: 4.0s raw, clip_in=0.2, duration=2.0, pad=0.45 -> 2.65s
+            shot_normal = {"id": "S01_01", "duration_sec": 2.0, "video": {"clip_in_sec": 0.2}}
+            self.assertAlmostEqual(colab_enhance.compute_safe_tail_duration(shot_normal, 4.0, 0.45), 2.65, places=2)
+
+            # Reversed clip must NEVER be tail-trimmed
+            shot_rev = {"id": "S01_02", "duration_sec": 1.5, "video": {"reverse": True, "speed": 1.3}}
+            self.assertAlmostEqual(colab_enhance.compute_safe_tail_duration(shot_rev, 4.0, 0.45), 4.0, places=2)
+
+            # Retime segments extend needed window
+            shot_retime = {
+                "id": "S01_03",
+                "duration_sec": 2.0,
+                "video": {"retime_segments": [{"start": 0.0, "end": 3.4, "speed": 1.5}]},
+            }
+            self.assertAlmostEqual(colab_enhance.compute_safe_tail_duration(shot_retime, 4.0, 0.45), 4.0, places=2)
+
+            # Offline pack / apply / restore smoke check
+            ep_dir = proj / "episodes" / "ep01"
+            clips_dir = ep_dir / "clips"
+            clips_dir.mkdir(parents=True, exist_ok=True)
+            common.save_json(
+                ep_dir / "episode.json",
+                {
+                    "episode": 1,
+                    "title": "Test",
+                    "shots": [{"id": "S01_01", "duration_sec": 1.2, "video": {"clip_in_sec": 0.1}, "tts": []}],
+                },
+            )
+            common.run_ffmpeg(
+                ["-f", "lavfi", "-i", "color=c=0x1e2838:s=720x1280:r=24:d=2.0", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clips_dir / "S01_01.mp4")]
+            )
+            run_py("colab_enhance.py", "--project", str(proj), "--episode", "ep01", "--status")
+            run_py("colab_enhance.py", "--project", str(proj), "--episode", "ep01", "--pack")
+            packed = ep_dir / "build" / "_tmp" / "colab" / "ep01_colab_in.zip"
+            self.assertTrue(packed.exists())
+
+            # Simulate an enhanced 1080x1920 clip returned from Colab
+            enh_dir = Path(tmp) / "enh"
+            enh_dir.mkdir()
+            common.run_ffmpeg(
+                ["-f", "lavfi", "-i", "color=c=0x1e2838:s=1080x1920:r=24:d=1.75", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(enh_dir / "S01_01.mp4")]
+            )
+            run_py("colab_enhance.py", "--project", str(proj), "--episode", "ep01", "--apply", str(enh_dir))
+            _, w, h = common.ffprobe_info(clips_dir / "S01_01.mp4")
+            self.assertEqual((w, h), (1080, 1920))
+            self.assertTrue((clips_dir / "_backup_720p" / "S01_01.mp4").exists())
+
+            # Restore back to 720p
+            run_py("colab_enhance.py", "--project", str(proj), "--episode", "ep01", "--restore")
+            _, rw, rh = common.ffprobe_info(clips_dir / "S01_01.mp4")
+            self.assertEqual((rw, rh), (720, 1280))
 
 
 if __name__ == "__main__":

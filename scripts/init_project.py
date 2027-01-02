@@ -96,6 +96,7 @@ def init_project(
     brand_name: str,
     force: bool,
     instagram_30fps: bool = True,
+    colab_enabled: bool = False,
 ) -> Path:
     if tier not in SETUP_TIERS:
         raise ValueError(f"Unknown tier '{tier}'. Choose from: {', '.join(SETUP_TIERS)}")
@@ -160,6 +161,19 @@ def init_project(
                         "fal_num_frames": 4,
                         "rife_model": "rife-v4.6",
                     }
+                },
+                "colab": {
+                    "enabled": bool(colab_enabled),
+                    "gpu": "auto",
+                    "lipsync_enabled": True,
+                    "lipsync_steps": 25,
+                    "lipsync_guidance": 1.5,
+                    "upscale_enabled": True,
+                    "upscale_model": "auto",
+                    "upscale_resolution": 1080,
+                    "color_correction": "lab",
+                    "trim_to_used_window": True,
+                    "trim_pad_sec": 0.45,
                 },
                 "pipeline": {
                     "tier": tier,
@@ -240,6 +254,7 @@ def main() -> None:
     parser.add_argument("--max-duration", type=float, default=59.0, help="Target max duration in seconds (incl. endcard)")
     parser.add_argument("--brand-name", type=str, default="Obscura.", help="Brand name for endcard")
     parser.add_argument("--no-ig30", action="store_true", help="Disable dual 30fps Instagram Reels delivery in project.json")
+    parser.add_argument("--colab", action="store_true", help="Enable automated Google Colab quality pass (LatentSync 1.6 + SeedVR2) in project.json")
     parser.add_argument("--force", action="store_true", help="Overwrite existing config/template files")
     args = parser.parse_args()
 
@@ -256,6 +271,7 @@ def main() -> None:
         brand_name=args.brand_name,
         force=args.force,
         instagram_30fps=not args.no_ig30,
+        colab_enabled=args.colab,
     )
     print(f"Initialized obscura-video project '{args.title}' ({args.tier}) at: {root}")
 

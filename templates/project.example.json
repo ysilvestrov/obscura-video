@@ -37,6 +37,19 @@
       "rife_model": "rife-v4.6"
     }
   },
+  "colab": {
+    "enabled": false,
+    "gpu": "auto",
+    "lipsync_enabled": true,
+    "lipsync_steps": 25,
+    "lipsync_guidance": 1.5,
+    "upscale_enabled": true,
+    "upscale_model": "auto",
+    "upscale_resolution": 1080,
+    "color_correction": "lab",
+    "trim_to_used_window": true,
+    "trim_pad_sec": 0.45
+  },
   "pipeline": {
     "tier": "best-value",
     "image_provider": "gemini",
