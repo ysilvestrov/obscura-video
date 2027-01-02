@@ -66,3 +66,16 @@ With `provider: "auto"` (default):
 - **Local GPU capable (NVIDIA >= 4 GB VRAM or Apple Silicon) + `rife-ncnn-vulkan` installed:** runs **local RIFE v4.6** (`$0`) per shot with arbitrary timestep (`-n`), preventing any cross-cut frame blending. Download the portable `nihui/rife-ncnn-vulkan` release into `<project>/tools/rife-ncnn-vulkan/` and record `hardware.rife_bin` in `project.json`.
 - **No capable local GPU (or local RIFE not installed) + `FAL_KEY` in `.env`:** automatically falls back to **cloud RIFE (`fal-ai/rife/video`)** with `use_scene_detection: true` (~`$0.05`/episode).
 - **Toggle on/off anytime:** set `delivery.instagram_30fps.enabled` in `project.json` (or per-episode in `episode.json`), or override on CLI via `--ig30` / `--no-ig30`.
+
+## 5. Optional Automated Google Colab Quality Pass (`LatentSync 1.6` + `SeedVR2`)
+If the author has a **Google Colab Pro / Pro+ / Compute Units** subscription (or unused Colab credits), always offer enabling `project.json -> colab.enabled: true` during Stage 1.
+
+- **What it upgrades (especially valuable on `budget` and `best-value` 720p tiers):**
+  1. **Stage 1 — `LatentSync 1.6` (512×512 diffusion lip-sync):** replaces softer 256×256 local MuseTalk mouth regions on frontal and 3/4 dialogue shots while automatically falling back to local MuseTalk on extreme 90° side profiles (where frontal detectors decline).
+  2. **Stage 2 — `SeedVR2` (`7B FP16` on A100 / `3B FP16` on L4):** neural video upscaler converting `720×1280` I2V clips into true crisp `1080×1920` (or `1440×2560` supersampling) with perceptual `lab` color lock, restoring skin/fabric texture and unifying lip-sync edges across the frame.
+- **Efficiency & Credit Cost:** `scripts/colab_enhance.py` uses official `google-colab-cli` (no browser needed after 1-time OAuth), safe tail-trimming (keeps `0.0s` start so `clip_in_sec` never shifts, trims unused tail frames past `duration_sec + 0.45s`), single-load directory batching (`--cache_dit` / `--cache_vae`), tiled VAE, and guaranteed `colab stop` on exit. Typical spend: **~2–6 CU per ~60s episode** (A100 preferred with automatic L4 fallback).
+- **One-time setup:**
+  ```bash
+  pip install google-colab-cli
+  colab usage   # opens 1-time Google OAuth consent, cached in OS keyring
+  ```

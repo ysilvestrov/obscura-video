@@ -24,7 +24,7 @@ python <plugin_root>/scripts/hardware_probe.py
 
 Check:
 - GPU vendor & VRAM (determines whether local MuseTalk 1.5 FP32 lip-sync, local RIFE 30 fps interpolation, or local image/video models are viable)
-- `ffmpeg`, `ffprobe`, Python, Pillow, and `rife-ncnn-vulkan` availability
+- `ffmpeg`, `ffprobe`, Python, Pillow, `rife-ncnn-vulkan`, and `google-colab-cli` (`colab`) availability & auth status
 
 ### 2. Author Creative Intake (Structured Interview)
 Ask the author cleanly (grouped, not one question at a time) for:
@@ -37,6 +37,9 @@ Ask the author cleanly (grouped, not one question at a time) for:
    - **Budget** (~$3–5.50 / 60s episode)
    - **Best Value** (~$6–10 / 60s episode — recommended default)
    - **Best Quality** (~$14–22 / 60s episode)
+7. **Google Colab availability & Quality Pass (always ask!):** Ask whether the author has a **Google Colab Pro / Pro+ / Compute Units** subscription (or unused Colab credits) and propose enabling the **automated Colab Quality Pass** (`LatentSync 1.6` 512×512 diffusion lip-sync on frontal/3/4 shots + `SeedVR2` 7B/3B FP16 neural video upscaling `720p -> 1080×1920` or `1440p` supersampling via `google-colab-cli`, ~2–6 CU/episode, zero browser uploads, auto-stops VM).
+   - Explain the benefit clearly: even on the `best-value` 720p Veo tier, Colab upgrades final sharpness and close-up mouth fidelity to near-cinema 1080p/2K at zero extra OpenRouter cost.
+   - If the author opts in, install `pip install google-colab-cli` (if `hardware_probe.py` reported `colab_cli: false`), walk them through the 1-time Google OAuth login (`colab usage` / `colab whoami`), and pass `--colab` to `init_project.py`.
 
 ### 3. Scaffold Workspace
 Once the author confirms the details and chosen tier, initialize the directory tree:
@@ -47,11 +50,12 @@ python <plugin_root>/scripts/init_project.py \
   --title "<Series Title>" \
   --language <lang> \
   --tier <budget|best-value|best-quality> \
-  --brand-name "<Brand>"
+  --brand-name "<Brand>" \
+  [--colab]
 ```
 
 Then populate:
-- `project.json` — fill in `hardware` (`gpu`, `vram_gb`, `musetalk_dir`, `musetalk_python`, `rife_bin`), `delivery.instagram_30fps` (`enabled`: `true`/`false`, `provider`: `"auto"` for local-GPU-first with automatic cloud `fal.ai` fallback), `brand` localized strings, and any custom `pricing`.
+- `project.json` — fill in `hardware` (`gpu`, `vram_gb`, `musetalk_dir`, `musetalk_python`, `rife_bin`), `delivery.instagram_30fps` (`enabled`: `true`/`false`, `provider`: `"auto"` for local-GPU-first with automatic cloud `fal.ai` fallback), `colab` (`enabled`: `true`/`false`, `gpu`: `"auto"`, `upscale_resolution`: `1080` or `1440`), `brand` localized strings, and any custom `pricing`.
 - `series_bible/story_source.md` — premise, logline, literary source links/notes.
 - `series_bible/episode_plan.md` — episode table with beats & cliffhangers.
 - `series_bible/style_guide.md` — lighting Kelvin range, camera feel, 9:16 safe zones, acoustic motifs.
@@ -72,7 +76,8 @@ Then populate:
 
 ## Exit Checklist (Verify Before Stage 2)
 - [ ] Workspace layout matches [project-structure.md](./references/project-structure.md).
-- [ ] `project.json` has verified `language`, `format`, `hardware`, `delivery.instagram_30fps`, and `pipeline.tier`.
+- [ ] `project.json` has verified `language`, `format`, `hardware`, `delivery.instagram_30fps`, `colab`, and `pipeline.tier`.
+- [ ] If `colab.enabled` is `true`, `google-colab-cli` is installed and authenticated (`colab whoami` / `colab usage` verified).
 - [ ] Series Bible captures source material, characters, locations, and style guide.
 - [ ] Shared procedural SFX and `assets/brand/endcard.png` exist on disk.
 - [ ] Author confirmed the setup tier and knows which API keys to place in `.env`.

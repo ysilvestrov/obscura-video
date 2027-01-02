@@ -50,6 +50,19 @@ python <plugin_root>/scripts/run_lipsync.py --project <project_dir> --episode ep
 
 > `run_lipsync.py` automatically preserves the original raw clip at `clips/<shot_id>_raw.mp4`, runs MuseTalk 1.5 in full **FP32** strictly inside the speech window, and alpha-crossfades back to untouched raw video outside speech.
 
+### 3b. Optional Automated Colab Quality Pass (`LatentSync 1.6` + `SeedVR2` 1080p/1440p)
+When `project.json -> colab.enabled` is `true`, run the automated Colab GPU quality pass **after** local `run_lipsync.py` (so `_raw.mp4` exists for `LatentSync 1.6` and local MuseTalk stays ready as a seamless 90°-profile fallback) and **before** `assemble.py --final`:
+
+1. Inspect pending shots, safe tail-trim savings, and Compute Units balance:
+   ```bash
+   python <plugin_root>/scripts/colab_enhance.py --project <project_dir> --episode epNN --dry-run
+   ```
+2. Run the full automated pass (packs pending `<1080p` clips -> provisions A100/L4 -> runs `LatentSync 1.6` + single-load `SeedVR2` -> downloads -> terminates VM -> backs up `720p` originals to `clips/_backup_720p/` and applies `1080×1920` clips):
+   ```bash
+   python <plugin_root>/scripts/colab_enhance.py --project <project_dir> --episode epNN --run
+   ```
+   > Original `720p` clips can be restored anytime via `--restore`. Shots already `>= 1080×1920` are automatically skipped unless `--force-all` or `--only <ID1,ID2>` is passed.
+
 ### 4. Assemble Final Episode Video (Dual-Platform Delivery)
 Build the final mastered MP4(s) with burned-in ASS subtitles, flashback grading/retime, acoustic beds, 2-pass linear `-16 LUFS` loudnorm, and endcard:
 
@@ -66,5 +79,5 @@ When `project.json -> delivery.instagram_30fps.enabled` is `true` (default), `--
 ### 5. Deliver for Author Review
 Present to the author (in `project.json -> language`):
 1. Clickable links to `episodes/epNN/build/<slug>_epNN_final.mp4` (24 fps YouTube/TikTok) and, if enabled, `episodes/epNN/build/<slug>_epNN_final_ig30.mp4` (30 fps Instagram Reels).
-2. Summary of final runtime, clips rendered, lip-synced shots, interpolation backend used (local RIFE vs cloud `fal.ai`), and actual spend.
+2. Summary of final runtime, clips rendered, lip-synced shots, Colab quality pass status & remaining CU (if enabled), interpolation backend used (local RIFE vs cloud `fal.ai`), and actual spend.
 3. Ask the author to log review notes with shot IDs or timestamps (e.g., `S03_02a`, `0:19`) so Stage 5 (`obscura-review-fixes`) can apply surgical fixes cleanly.

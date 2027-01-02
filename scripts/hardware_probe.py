@@ -134,7 +134,44 @@ def probe_rife(project_root: Path | None = None) -> dict[str, Any]:
     }
 
 
-def recommend_hardware_capabilities(gpu: dict[str, Any]) -> dict[str, Any]:
+def probe_colab() -> dict[str, Any]:
+    """Detect official `google-colab-cli` installation and non-interactive auth status."""
+    colab_bin = shutil.which("colab")
+    if not colab_bin:
+        return {
+            "cli_installed": False,
+            "authenticated": False,
+            "email": None,
+        }
+    try:
+        res = subprocess.run(
+            [colab_bin, "whoami"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode == 0:
+            email = None
+            for line in res.stdout.splitlines():
+                if line.lower().startswith("email:"):
+                    email = line.split(":", 1)[1].strip()
+                    break
+            return {
+                "cli_installed": True,
+                "authenticated": True,
+                "email": email,
+            }
+    except Exception:
+        pass
+    return {
+        "cli_installed": True,
+        "authenticated": False,
+        "email": None,
+    }
+
+
+def recommend_hardware_capabilities(gpu: dict[str, Any], colab: dict[str, Any] | None = None) -> dict[str, Any]:
     vram = float(gpu.get("max_vram_gb") or 0.0)
     cuda = bool(gpu.get("cuda_capable"))
     vendor = str(gpu.get("vendor") or "none")
@@ -170,11 +207,28 @@ def recommend_hardware_capabilities(gpu: dict[str, Any]) -> dict[str, Any]:
         local_interpolation = "Cloud recommended (fal.ai RIFE via FAL_KEY — ~$0.05/ep)"
         recommended_tier = "best-value"
 
+    if colab and colab.get("authenticated"):
+        colab_rec = (
+            f"Ready (authenticated as {colab.get('email') or 'Colab user'}) — recommended for automated "
+            "LatentSync 1.6 (512x512) + SeedVR2 neural upscale (720p -> 1080p/1440p)"
+        )
+    elif colab and colab.get("cli_installed"):
+        colab_rec = (
+            "CLI installed, not logged in (run `colab usage` once) — ask author if they have Colab Compute Units "
+            "for automated LatentSync 1.6 + SeedVR2 1080p/1440p quality pass"
+        )
+    else:
+        colab_rec = (
+            "Optional (ask author if they have Google Colab Pro/Pro+ credits) — install `google-colab-cli` for "
+            "automated LatentSync 1.6 (512x512) + SeedVR2 1080p/1440p quality pass"
+        )
+
     return {
         "local_images": local_images,
         "local_video": local_video,
         "local_lipsync": local_lipsync,
         "local_interpolation": local_interpolation,
+        "colab_quality_pass": colab_rec,
         "recommended_tier": recommended_tier,
         "tiers": SETUP_TIERS,
     }
@@ -184,6 +238,7 @@ def collect_probe(project_root: Path | None = None) -> dict[str, Any]:
     gpu = probe_gpu()
     ffmpeg = probe_ffmpeg()
     rife = probe_rife(project_root)
+    colab = probe_colab()
     pillow_ok = importlib.util.find_spec("PIL") is not None
     return {
         "os": f"{platform.system()} {platform.release()} ({platform.machine()})",
@@ -198,8 +253,11 @@ def collect_probe(project_root: Path | None = None) -> dict[str, Any]:
             "pillow": pillow_ok,
             "rife_ncnn_bin": rife["rife_ncnn_bin"],
             "rife_torch_dir": rife["rife_torch_dir"],
+            "colab_cli": colab["cli_installed"],
+            "colab_authenticated": colab["authenticated"],
+            "colab_email": colab["email"],
         },
-        "recommendations": recommend_hardware_capabilities(gpu),
+        "recommendations": recommend_hardware_capabilities(gpu, colab),
     }
 
 
@@ -226,12 +284,19 @@ def main() -> None:
         print("GPU:      No NVIDIA CUDA / Apple Silicon detected (CPU-only)")
     print(f"FFmpeg:   {'OK' if info['tools']['ffmpeg'] else 'MISSING'} | ffprobe: {'OK' if info['tools']['ffprobe'] else 'MISSING'}")
     print(f"RIFE:     {info['tools']['rife_ncnn_bin'] or info['tools']['rife_torch_dir'] or 'Not installed (will use cloud fal.ai if FAL_KEY set)'}")
+    colab_status = (
+        f"Authenticated ({info['tools']['colab_email']})"
+        if info["tools"]["colab_authenticated"]
+        else ("CLI installed, not logged in" if info["tools"]["colab_cli"] else "Not installed")
+    )
+    print(f"Colab:    {colab_status}")
     print("\n--- Local Capability Assessment ---")
     rec = info["recommendations"]
     print(f"Images:   {rec['local_images']}")
     print(f"Video:    {rec['local_video']}")
     print(f"Lip-Sync: {rec['local_lipsync']}")
     print(f"Interp.:  {rec['local_interpolation']}")
+    print(f"Colab QA: {rec['colab_quality_pass']}")
     print("\n--- Recommended Setup Tiers (per ~60s episode) ---")
     for key, tier in SETUP_TIERS.items():
         marker = " *RECOMMENDED*" if key == rec["recommended_tier"] else ""
